@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>五子棋</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: "Microsoft YaHei", sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            min-height: 100vh;
+            background: linear-gradient(135deg, #f5e6c8 0%, #e8d5a8 100%);
+            color: #4a3728;
+            padding: 30px 20px;
+        }
+        h1 {
+            font-size: 36px;
+            margin-bottom: 6px;
+            text-shadow: 2px 2px 0 rgba(255,255,255,0.6);
+        }
+        .sub { font-size: 14px; opacity: 0.8; margin-bottom: 18px; }
+        .status-bar {
+            display: flex;
+            align-items: center;
+            gap: 15px;
+            margin-bottom: 18px;
+            background: rgba(255,255,255,0.6);
+            padding: 10px 24px;
+            border-radius: 30px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+        }
+        .turn-label { font-size: 18px; font-weight: bold; }
+        .stone {
+            display: inline-block;
+            width: 22px; height: 22px;
+            border-radius: 50%;
+            vertical-align: middle;
+            margin-right: 8px;
+            box-shadow: inset 0 -3px 5px rgba(0,0,0,0.3), 0 2px 4px rgba(0,0,0,0.2);
+        }
+        .stone.black { background: radial-gradient(circle at 35% 35%, #555, #000); }
+        .stone.white { background: radial-gradient(circle at 35% 35%, #fff, #ccc); }
+        .btn {
+            padding: 8px 22px;
+            border: none;
+            border-radius: 20px;
+            background: #8b5a2b;
+            color: #fff;
+            font-size: 14px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: transform 0.15s, box-shadow 0.15s;
+            box-shadow: 0 4px 8px rgba(0,0,0,0.2);
+        }
+        .btn:hover { transform: translateY(-2px); box-shadow: 0 6px 12px rgba(0,0,0,0.25); }
+        .btn:active { transform: translateY(0); }
+        .board-wrap {
+            background: #d8b878;
+            padding: 10px;
+            border-radius: 10px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+        }
+        canvas {
+            display: block;
+            background: #d8b878;
+            cursor: pointer;
+            border-radius: 6px;
+        }
+        .result-msg {
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            display: none;
+            justify-content: center;
+            align-items: center;
+            background: rgba(0,0,0,0.55);
+            z-index: 10;
+        }
+        .result-msg.show { display: flex; }
+        .result-box {
+            background: #fff;
+            padding: 40px 60px;
+            border-radius: 16px;
+            text-align: center;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.4);
+        }
+        .result-box h2 { font-size: 32px; margin-bottom: 20px; }
+        .hint { font-size: 13px; opacity: 0.7; margin-top: 12px; }
+    </style>
+</head>
+<body>
+    <h1>五子棋</h1>
+    <div class="sub">四个方向连成五个棋子即为获胜</div>
+    <div class="status-bar">
+        <span class="turn-label" id="turnLabel"></span>
+        <button class="btn" id="restartBtn">重新开始</button>
+    </div>
+    <div class="board-wrap">
+        <canvas id="board" width="540" height="540"></canvas>
+    </div>
+
+    <div class="result-msg" id="resultMsg">
+        <div class="result-box">
+            <h2 id="resultText"></h2>
+            <button class="btn" id="playAgainBtn">再玩一局</button>
+            <div class="hint">点击按钮或直接点击棋盘重新开始</div>
+        </div>
+    </div>
+
+    <script>
+        const SIZE = 15;          // 15x15 棋盘
+        const CELL = 36;          // 每格像素
+        const MARGIN = 22;        // 边距
+        const EMPTY = 0, BLACK = 1, WHITE = 2;
+
+        const canvas = document.getElementById('board');
+        const ctx = canvas.getContext('2d');
+        const turnLabel = document.getElementById('turnLabel');
+        const resultMsg = document.getElementById('resultMsg');
+        const resultText = document.getElementById('resultText');
+
+        let board = [];
+        let currentPlayer = BLACK;
+        let gameOver = false;
+        let winLine = [];
+
+        // 初始化棋盘
+        function initBoard() {
+            board = Array.from({ length: SIZE }, () => Array(SIZE).fill(EMPTY));
+            currentPlayer = BLACK;
+            gameOver = false;
+            winLine = [];
+            resultMsg.classList.remove('show');
+            updateTurnLabel();
+            draw();
+        }
+
+        function updateTurnLabel() {
+            const name = currentPlayer === BLACK ? '黑棋' : '白棋';
+            const cls = currentPlayer === BLACK ? 'black' : 'white';
+            turnLabel.innerHTML = '<span class="stone ' + cls + '"></span>' + name + ' 落子';
+        }
+
+        // 绘制棋盘
+        function draw() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            // 网格线
+            ctx.strokeStyle = '#6b4a2b';
+            ctx.lineWidth = 1;
+            for (let i = 0; i < SIZE; i++) {
+                const pos = MARGIN + i * CELL;
+                ctx.beginPath();
+                ctx.moveTo(MARGIN, pos);
+                ctx.lineTo(MARGIN + (SIZE-1) * CELL, pos);
+                ctx.stroke();
+                ctx.beginPath();
+                ctx.moveTo(pos, MARGIN);
+                ctx.lineTo(pos, MARGIN + (SIZE-1) * CELL);
+                ctx.stroke();
+            }
+            // 天元与星位
+            const stars = [[7,7],[3,3],[11,3],[3,11],[11,11]];
+            stars.forEach(([x,y]) => {
+                ctx.beginPath();
+                ctx.arc(MARGIN + x*CELL, MARGIN + y*CELL, 4, 0, Math.PI*2);
+                ctx.fillStyle = '#6b4a2b';
+                ctx.fill();
+            });
+            // 棋子
+            for (let r = 0; r < SIZE; r++) {
+                for (let c = 0; c < SIZE; c++) {
+                    if (board[r][c] !== EMPTY) drawStone(c, r, board[r][c]);
+                }
+            }
+            // 获胜连线
+            if (winLine.length === 5) {
+                const [a, b] = [winLine[0], winLine[4]];
+                ctx.beginPath();
+                ctx.strokeStyle = '#ff2d55';
+                ctx.lineWidth = 4;
+                ctx.moveTo(MARGIN + a.c*CELL, MARGIN + a.r*CELL);
+                ctx.lineTo(MARGIN + b.c*CELL, MARGIN + b.r*CELL);
+                ctx.stroke();
+            }
+        }
+
+        function drawStone(c, r, player) {
+            const x = MARGIN + c * CELL;
+            const y = MARGIN + r * CELL;
+            const grad = ctx.createRadialGradient(x-4, y-4, 3, x, y, CELL*0.42);
+            if (player === BLACK) {
+                grad.addColorStop(0, '#555');
+                grad.addColorStop(1, '#000');
+            } else {
+                grad.addColorStop(0, '#fff');
+                grad.addColorStop(1, '#ccc');
+            }
+            ctx.beginPath();
+            ctx.arc(x, y, CELL*0.42, 0, Math.PI*2);
+            ctx.fillStyle = grad;
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(0,0,0,0.2)';
+            ctx.lineWidth = 1;
+            ctx.stroke();
+        }
+
+        // 点击落子
+        canvas.addEventListener('click', (e) => {
+            if (gameOver) return;
+            const rect = canvas.getBoundingClientRect();
+            const scaleX = canvas.width / rect.width;
+            const scaleY = canvas.height / rect.height;
+            const x = (e.clientX - rect.left) * scaleX;
+            const y = (e.clientY - rect.top) * scaleY;
+            const c = Math.round((x - MARGIN) / CELL);
+            const r = Math.round((y - MARGIN) / CELL);
+            if (r < 0 || r >= SIZE || c < 0 || c >= SIZE) return;
+            if (board[r][c] !== EMPTY) return;
+
+            board[r][c] = currentPlayer;
+            draw();
+
+            if (checkWin(r, c)) {
+                gameOver = true;
+                const name = currentPlayer === BLACK ? '黑棋' : '白棋';
+                resultText.textContent = name + ' 获胜！🎉';
+                resultMsg.classList.add('show');
+                return;
+            }
+
+            if (isBoardFull()) {
+                gameOver = true;
+                resultText.textContent = '平局！';
+                resultMsg.classList.add('show');
+                return;
+            }
+
+            currentPlayer = currentPlayer === BLACK ? WHITE : BLACK;
+            updateTurnLabel();
+        });
+
+        // 判断棋盘是否下满
+        function isBoardFull() {
+            for (let r = 0; r < SIZE; r++)
+                for (let c = 0; c < SIZE; c++)
+                    if (board[r][c] === EMPTY) return false;
+            return true;
+        }
+
+        // 判断当前棋子是否连成五子（四个方向）
+        function checkWin(r, c) {
+            const dirs = [
+                [0, 1],   // 水平 →
+                [1, 0],   // 垂直 ↓
+                [1, 1],   // 对角线 ↘
+                [1, -1]   // 对角线 ↙
+            ];
+            const player = board[r][c];
+            for (const [dr, dc] of dirs) {
+                let line = [{r, c}];
+                // 正向延伸
+                let nr = r + dr, nc = c + dc;
+                while (inBoard(nr, nc) && board[nr][nc] === player) {
+                    line.push({r: nr, c: nc});
+                    nr += dr; nc += dc;
+                }
+                // 反向延伸
+                nr = r - dr; nc = c - dc;
+                while (inBoard(nr, nc) && board[nr][nc] === player) {
+                    line.unshift({r: nr, c: nc});
+                    nr -= dr; nc -= dc;
+                }
+                if (line.length >= 5) {
+                    winLine = line.slice(0, 5);
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        function inBoard(r, c) {
+            return r >= 0 && r < SIZE && c >= 0 && c < SIZE;
+        }
+
+        // 重新开始
+        document.getElementById('restartBtn').addEventListener('click', initBoard);
+        document.getElementById('playAgainBtn').addEventListener('click', initBoard);
+        canvas.addEventListener('click', () => {
+            if (gameOver) setTimeout(() => {}, 0);
+        });
+
+        initBoard();
+    </script>
+</body>
+</html>
