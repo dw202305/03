@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>我的网站</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: "Microsoft YaHei", sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            background: linear-gradient(135deg, #0f2027 0%, #203a43 50%, #2c5364 100%);
+            color: #fff;
+        }
+        .card {
+            text-align: center;
+            padding: 60px 80px;
+            background: rgba(255, 255, 255, 0.08);
+            border-radius: 20px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.4);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.15);
+        }
+        h1 { font-size: 40px; margin-bottom: 20px; }
+        p { font-size: 18px; opacity: 0.9; margin-bottom: 25px; }
+        .badge {
+            display: inline-block;
+            padding: 8px 20px;
+            background: #fff;
+            color: #2c5364;
+            border-radius: 30px;
+            font-weight: bold;
+            font-size: 14px;
+        }
+    </style>
+</head>
+<body>
+    <div class="card">
+        <h1>Hello CloudBase!</h1>
+        <p>这个网站部署在腾讯云开发 CloudBase 静态托管上。</p>
+        <span class="badge">部署成功 ✓</span>
+    </div>
+</body>
+</html>
