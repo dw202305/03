@@ -111,12 +111,14 @@
             80% { transform: translate(3px, 2px); }
         }
         .board-wrap.shake { animation: boardShake 0.4s ease; }
-        /* 粒子层 */
+        /* 粒子层（默认隐藏，胜利时才显示） */
         #particles {
             position: fixed; top: 0; left: 0;
             width: 100%; height: 100%;
             pointer-events: none; z-index: 20;
+            display: none;
         }
+        #particles.active { display: block; }
     </style>
 </head>
 <body>
@@ -216,6 +218,7 @@
             particleRunning = false;
             pctx.clearRect(0, 0, particleCanvas.width, particleCanvas.height);
             document.querySelector('.board-wrap').classList.remove('shake');
+            particleCanvas.classList.remove('active');
             resultMsg.classList.remove('show');
             updateTurnLabel();
             draw();
@@ -365,6 +368,9 @@
             bw.classList.remove('shake');
             void bw.offsetWidth;   // 重启动画
             bw.classList.add('shake');
+
+            // 显示粒子层
+            particleCanvas.classList.add('active');
 
             // 初始化获胜棋子脉冲
             pulses = winLine.map(p => ({ r: p.r, c: p.c, pr: 0 }));
