@@ -93,9 +93,30 @@
         .result-box {
             background: #fff; padding: 40px 60px; border-radius: 16px;
             text-align: center; box-shadow: 0 20px 60px rgba(0,0,0,0.4);
+            animation: popIn 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275);
         }
         .result-box h2 { font-size: 30px; margin-bottom: 20px; }
         .hint { font-size: 13px; opacity: 0.7; margin-top: 12px; }
+        @keyframes popIn {
+            0% { transform: scale(0.3); opacity: 0; }
+            60% { transform: scale(1.08); }
+            100% { transform: scale(1); opacity: 1; }
+        }
+        /* 棋盘震动 */
+        @keyframes boardShake {
+            0%, 100% { transform: translate(0, 0); }
+            20% { transform: translate(-5px, 3px); }
+            40% { transform: translate(5px, -3px); }
+            60% { transform: translate(-3px, -2px); }
+            80% { transform: translate(3px, 2px); }
+        }
+        .board-wrap.shake { animation: boardShake 0.4s ease; }
+        /* 粒子层 */
+        #particles {
+            position: fixed; top: 0; left: 0;
+            width: 100%; height: 100%;
+            pointer-events: none; z-index: 20;
+        }
     </style>
 </head>
 <body>
@@ -144,6 +165,8 @@
         </div>
     </div>
 
+    <canvas id="particles"></canvas>
+
     <script>
         const SIZE = 15;
         const CELL = 36;
@@ -155,6 +178,17 @@
         const turnLabel = document.getElementById('turnLabel');
         const resultMsg = document.getElementById('resultMsg');
         const resultText = document.getElementById('resultText');
+        const particleCanvas = document.getElementById('particles');
+        const pctx = particleCanvas.getContext('2d');
+
+        // 动画相关状态
+        let winAnimProgress = 0;    // 0~1 连线绘制进度
+        let winAnimActive = false;
+        let winAnimId = null;
+        let pulses = [];            // 获胜棋子脉冲
+        let particles = [];         // 粒子
+        let particleRaf = null;
+        let particleRunning = false;
 
         let board = [];
         let currentPlayer = BLACK;
@@ -172,6 +206,16 @@
             gameOver = false;
             winLine = [];
             aiThinking = false;
+            // 重置动画
+            winAnimProgress = 0;
+            winAnimActive = false;
+            pulses = [];
+            particles = [];
+            if (winAnimId) { cancelAnimationFrame(winAnimId); winAnimId = null; }
+            if (particleRaf) { cancelAnimationFrame(particleRaf); particleRaf = null; }
+            particleRunning = false;
+            pctx.clearRect(0, 0, particleCanvas.width, particleCanvas.height);
+            document.querySelector('.board-wrap').classList.remove('shake');
             resultMsg.classList.remove('show');
             updateTurnLabel();
             draw();
@@ -237,12 +281,33 @@
             }
             if (winLine.length === 5) {
                 const [a, b] = [winLine[0], winLine[4]];
+                const x1 = MARGIN + a.c*CELL, y1 = MARGIN + a.r*CELL;
+                const x2 = MARGIN + b.c*CELL, y2 = MARGIN + b.r*CELL;
+                // 获胜棋子脉冲光圈
+                pulses.forEach(p => {
+                    const pr = CELL * (0.5 + p.r * 0.35);
+                    const alpha = 0.7 * (1 - p.r);
+                    ctx.beginPath();
+                    ctx.arc(MARGIN + p.c*CELL, MARGIN + p.r*CELL, pr, 0, Math.PI*2);
+                    ctx.strokeStyle = 'rgba(255, 45, 85, ' + alpha + ')';
+                    ctx.lineWidth = 3;
+                    ctx.stroke();
+                });
+                // 高亮连线（从 A 画到按进度截断的 B）
+                const ex = x1 + (x2 - x1) * winAnimProgress;
+                const ey = y1 + (y2 - y1) * winAnimProgress;
                 ctx.beginPath();
                 ctx.strokeStyle = '#ff2d55';
-                ctx.lineWidth = 4;
-                ctx.moveTo(MARGIN + a.c*CELL, MARGIN + a.r*CELL);
-                ctx.lineTo(MARGIN + b.c*CELL, MARGIN + b.r*CELL);
+                ctx.lineWidth = 5;
+                ctx.lineCap = 'round';
+                ctx.moveTo(x1, y1);
+                ctx.lineTo(ex, ey);
                 ctx.stroke();
+                // 线头发光点
+                ctx.beginPath();
+                ctx.arc(ex, ey, 6, 0, Math.PI*2);
+                ctx.fillStyle = '#ff2d55';
+                ctx.fill();
             }
         }
 
@@ -281,7 +346,7 @@
             if (checkWin(r, c)) {
                 gameOver = true;
                 resultText.textContent = winnerName() + ' 获胜！🎉';
-                resultMsg.classList.add('show');
+                startWinEffects();
                 return true;
             }
             if (isBoardFull()) {
@@ -291,6 +356,120 @@
                 return true;
             }
             return false;
+        }
+
+        // ---------- 胜利特效 ----------
+        function startWinEffects() {
+            // 棋盘震动
+            const bw = document.querySelector('.board-wrap');
+            bw.classList.remove('shake');
+            void bw.offsetWidth;   // 重启动画
+            bw.classList.add('shake');
+
+            // 初始化获胜棋子脉冲
+            pulses = winLine.map(p => ({ r: p.r, c: p.c, pr: 0 }));
+
+            // 连线 + 脉冲动画
+            winAnimProgress = 0;
+            winAnimActive = true;
+            let last = performance.now();
+            let elapsed = 0;
+            const step = (now) => {
+                const dt = (now - last) / 1000;
+                last = now;
+                elapsed += dt;
+                if (winAnimActive) {
+                    winAnimProgress = Math.min(1, winAnimProgress + dt * 1.5);
+                    if (winAnimProgress >= 1) winAnimActive = false;
+                }
+                // 更新脉冲（连线画完后继续循环约 2 秒）
+                pulses.forEach(p => { p.pr = (p.pr + dt * 2.5) % 1; });
+                draw();
+                if (elapsed < 2.8) {
+                    winAnimId = requestAnimationFrame(step);
+                } else {
+                    winAnimId = null;
+                }
+            };
+            winAnimId = requestAnimationFrame(step);
+
+            // 散花粒子（从获胜线中点爆开）
+            const mid = winLine[2] || winLine[0];
+            const cx = MARGIN + mid.c * CELL;
+            const cy = MARGIN + mid.r * CELL;
+            spawnConfetti(cx, cy, 60);
+
+            // 延迟弹出胜利弹窗
+            setTimeout(() => {
+                resultMsg.classList.add('show');
+            }, 550);
+        }
+
+        // ---------- 粒子系统（彩带/星星） ----------
+        function sizeParticleCanvas() {
+            particleCanvas.width = window.innerWidth;
+            particleCanvas.height = window.innerHeight;
+        }
+        sizeParticleCanvas();
+        window.addEventListener('resize', sizeParticleCanvas);
+
+        function spawnConfetti(cx, cy, count) {
+            const colors = ['#ff2d55', '#ffd700', '#4cd964', '#5ac8fa', '#ff9500', '#af52de', '#ff3b30'];
+            for (let i = 0; i < count; i++) {
+                const angle = Math.random() * Math.PI * 2;
+                const speed = 4 + Math.random() * 6;
+                particles.push({
+                    x: cx, y: cy,
+                    vx: Math.cos(angle) * speed,
+                    vy: Math.sin(angle) * speed - 2,
+                    size: 4 + Math.random() * 5,
+                    color: colors[Math.floor(Math.random() * colors.length)],
+                    rot: Math.random() * Math.PI * 2,
+                    vr: (Math.random() - 0.5) * 0.3,
+                    life: 1,
+                    decay: 0.008 + Math.random() * 0.008,
+                    shape: Math.random() < 0.5 ? 'rect' : 'circle'
+                });
+            }
+            if (!particleRunning) startParticleLoop();
+        }
+
+        function startParticleLoop() {
+            particleRunning = true;
+            const loop = () => {
+                pctx.clearRect(0, 0, particleCanvas.width, particleCanvas.height);
+                for (let i = particles.length - 1; i >= 0; i--) {
+                    const p = particles[i];
+                    p.x += p.vx;
+                    p.y += p.vy;
+                    p.vy += 0.15;            // 重力
+                    p.vx *= 0.99;
+                    p.rot += p.vr;
+                    p.life -= p.decay;
+                    if (p.life <= 0) { particles.splice(i, 1); continue; }
+                    pctx.save();
+                    pctx.globalAlpha = Math.max(0, p.life);
+                    pctx.translate(p.x, p.y);
+                    pctx.rotate(p.rot);
+                    pctx.fillStyle = p.color;
+                    if (p.shape === 'rect') {
+                        pctx.fillRect(-p.size/2, -p.size/4, p.size, p.size/2);
+                    } else {
+                        pctx.beginPath();
+                        pctx.arc(0, 0, p.size/2, 0, Math.PI*2);
+                        pctx.fill();
+                    }
+                    pctx.restore();
+                }
+                if (particles.length > 0) {
+                    particleRaf = requestAnimationFrame(loop);
+                } else {
+                    particleRunning = false;
+                    particleRaf = null;
+                    pctx.clearRect(0, 0, particleCanvas.width, particleCanvas.height);
+                }
+            };
+            particleRaf = requestAnimationFrame(loop);
         }
 
         function winnerName() {
